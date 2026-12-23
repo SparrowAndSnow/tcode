@@ -1,0 +1,56 @@
+#!/bin/bash
+set -euo pipefail
+
+if [ "$#" -lt 1 ]; then
+    exit 2
+fi
+
+cwd="$(pwd)"
+spawn=(/usr/bin/flatpak-spawn --host --watch-bus --directory="$cwd" --env="PWD=$cwd")
+while IFS= read -r -d '' entry; do
+    key="${entry%%=*}"
+    value="${entry#*=}"
+    case "$key" in
+        FLATPAK_*|container|TCODE_HOST_SPAWN|AT_SPI_BUS_ADDRESS|DBUS_SESSION_BUS_ADDRESS|ALSA_CONFIG_DIR|ALSA_CONFIG_PATH|GI_TYPELIB_PATH|GST_PLUGIN_SYSTEM_PATH|PWD|OLDPWD|SHLVL|_)
+            continue
+            ;;
+        LD_LIBRARY_PATH)
+            case "$value" in
+                ""|*/app/*|*/run/host/*) continue ;;
+            esac
+            ;;
+        PATH)
+            case "$value" in
+                */app/bin*|*/run/host/*) continue ;;
+            esac
+            ;;
+        SHELL)
+            if [ "$value" = "/bin/sh" ]; then
+                continue
+            fi
+            ;;
+        XDG_DATA_HOME|XDG_CONFIG_HOME|XDG_CACHE_HOME|XDG_STATE_HOME|XDG_RUNTIME_DIR)
+            case "$value" in
+                */.var/app/*|*/app/*) continue ;;
+            esac
+            ;;
+        XDG_DATA_DIRS|XDG_CONFIG_DIRS)
+            case "$value" in
+                */app/*|*/.var/app/*|*/run/host/*) continue ;;
+            esac
+            ;;
+    esac
+    spawn+=(--env="$entry")
+done < <(env -0)
+
+program="$1"
+shift
+case "$program" in
+    /run/host/*) program="${program#/run/host}" ;;
+esac
+
+exec "${spawn[@]}" \
+    --unset-env=CLAUDECODE \
+    --unset-env=CLAUDE_CODE_ENTRYPOINT \
+    --unset-env=CLAUDE_CODE_CHILD_SESSION \
+    -- "$program" "$@"

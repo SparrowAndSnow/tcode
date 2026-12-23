@@ -502,6 +502,6 @@ macOS app and DMG when all six `MACOS_*` secrets are configured, publishes
 unsigned builds when none are, and fails naming the missing ones when the set is
 partial. The credentials must come from the maintainer's Apple Developer
 account; the secret names, how to obtain each value and how to verify a signed
-build are documented in the workflow next to the signing step. Windows builds
-ship unsigned. The Android APK is a release build signed with Gradle's debug
-keystore until a release key exists.
+build are documented in the workflow next to the signing step. Windows builds,
+Linux AppImages and Linux Flatpak bundles ship unsigned. The Android APK is a
+release build signed with Gradle's debug keystore until a release key exists.

@@ -8,6 +8,10 @@ const SHELL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 const SKIP_VARS: &[&str] = &["PWD", "OLDPWD", "SHLVL", "_", "PS1", "PROMPT"];
 
 pub fn import_login_shell_environment() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("TCODE_HOST_SPAWN").is_some() {
+        return import_flatpak_host_environment();
+    }
     #[cfg(unix)]
     {
         if std::env::var_os("TERM").is_some() {
@@ -16,12 +20,41 @@ pub fn import_login_shell_environment() -> Result<(), String> {
         let stdout = capture_login_shell_env().inspect_err(|err| {
             log::warn!("could not import the login-shell environment: {err}");
         })?;
-        apply(parse_env_output(&stdout));
+        apply(parse_env_output(&stdout), &[]);
         log::info!(
             "imported login-shell environment; PATH={}",
             std::env::var("PATH").unwrap_or_default()
         );
     }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn import_flatpak_host_environment() -> Result<(), String> {
+    let output = crate::process::command("env")
+        .arg("-0")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .map_err(|err| format!("failed to read the host environment: {err}"))?;
+    if !output.status.success() {
+        return Err(format!("`env -0` exited with {}", output.status));
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let vars = stdout
+        .split('\0')
+        .filter_map(|entry| {
+            let (key, value) = entry.split_once('=')?;
+            (!key.is_empty() && !SKIP_VARS.contains(&key))
+                .then(|| (key.to_string(), value.to_string()))
+        })
+        .collect();
+    apply(vars, &["SHELL"]);
+    log::info!(
+        "imported Flatpak host environment; PATH={}",
+        std::env::var("PATH").unwrap_or_default()
+    );
     Ok(())
 }
 
@@ -76,9 +109,9 @@ fn parse_env_output(stdout: &str) -> Vec<(String, String)> {
 }
 
 #[cfg(unix)]
-fn apply(vars: Vec<(String, String)>) {
+fn apply(vars: Vec<(String, String)>, replace: &[&str]) {
     for (key, value) in vars {
-        if key == "PATH" || std::env::var_os(&key).is_none() {
+        if key == "PATH" || replace.contains(&key.as_str()) || std::env::var_os(&key).is_none() {
             // SAFETY: called from `main` before any other thread is spawned
             // (the helper thread in `capture_login_shell_env` is joined).
             unsafe { std::env::set_var(&key, &value) };

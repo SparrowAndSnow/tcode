@@ -53,9 +53,10 @@ pub(crate) fn find_program(
     names: &[&str],
 ) -> Option<PathBuf> {
     let path = environment.get("PATH")?;
-    std::env::split_paths(path)
-        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-        .find(|program| program.is_file())
+    let pathext = environment.get("PATHEXT").map(std::ffi::OsStr::new);
+    names
+        .iter()
+        .find_map(|name| agent::find_on_path_with(name, std::ffi::OsStr::new(path), pathext))
 }
 
 pub(crate) fn git_credential_password(

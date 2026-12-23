@@ -103,6 +103,10 @@ impl PtyHandle {
     ) -> io::Result<Self> {
         let cwd = cwd.as_ref().to_path_buf();
         let size = initial_window_size();
+        #[cfg(target_os = "linux")]
+        let (program, args, host_spawn) = host_spawn_program(program, args);
+        #[cfg(not(target_os = "linux"))]
+        let host_spawn = false;
         let environment: Vec<(String, String)> = [
             ("TERM".to_string(), "xterm-256color".to_string()),
             ("COLORTERM".to_string(), "truecolor".to_string()),
@@ -132,9 +136,10 @@ impl PtyHandle {
         let pty_info = Arc::new(pty_info::PtyInfo::new(
             pty.reader().try_clone()?,
             (*pty.child.pid) as u32,
+            host_spawn,
         ));
         #[cfg(not(unix))]
-        let pty_info = Arc::new(pty_info::PtyInfo::new());
+        let pty_info = Arc::new(pty_info::PtyInfo::new(host_spawn));
         let shared = Arc::new(Mutex::new(Shared {
             process_name: None,
             working_directory: Some(cwd.clone()),
@@ -546,6 +551,19 @@ impl ProcessRefresh {
             self.running.store(false, Ordering::Release);
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn host_spawn_program(program: String, mut args: Vec<String>) -> (String, Vec<String>, bool) {
+    let Some(wrapper) = std::env::var_os("TCODE_HOST_SPAWN").filter(|wrapper| !wrapper.is_empty())
+    else {
+        return (program, args, false);
+    };
+    if Path::new(&program).starts_with("/app") {
+        return (program, args, false);
+    }
+    args.insert(0, program);
+    (wrapper.to_string_lossy().into_owned(), args, true)
 }
 
 pub(crate) fn default_shell() -> (String, Vec<String>) {

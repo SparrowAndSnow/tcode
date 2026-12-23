@@ -17,21 +17,30 @@ pub(crate) struct PtyInfo {
     file: File,
     #[cfg(unix)]
     fallback_pid: u32,
+    #[cfg(unix)]
+    host_spawn: bool,
 }
 
 impl PtyInfo {
     #[cfg(unix)]
-    pub fn new(file: File, fallback_pid: u32) -> Self {
-        Self { file, fallback_pid }
+    pub fn new(file: File, fallback_pid: u32, host_spawn: bool) -> Self {
+        Self {
+            file,
+            fallback_pid,
+            host_spawn,
+        }
     }
 
     #[cfg(not(unix))]
-    pub fn new() -> Self {
+    pub fn new(_host_spawn: bool) -> Self {
         Self {}
     }
 
     #[cfg(unix)]
     pub fn load(&self) -> Option<ProcessInfo> {
+        if self.host_spawn {
+            return None;
+        }
         let foreground = unsafe { libc::tcgetpgrp(self.file.as_raw_fd()) };
         let pid = if foreground > 0 {
             foreground as u32
@@ -117,6 +126,9 @@ fn load_process(_pid: u32) -> Option<ProcessInfo> {
 impl PtyInfo {
     #[cfg(unix)]
     pub fn idle_shell(&self, shell_name: &str) -> Option<bool> {
+        if self.host_spawn {
+            return None;
+        }
         let foreground = unsafe { libc::tcgetpgrp(self.file.as_raw_fd()) };
         if foreground <= 0 || self.fallback_pid == 0 {
             return None;

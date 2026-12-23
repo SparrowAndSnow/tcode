@@ -38,9 +38,35 @@ fn keep_own_stdio_from_children() {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn flatpak_host_command(program: &std::ffi::OsStr) -> Option<std::process::Command> {
+    let wrapper = std::env::var_os("TCODE_HOST_SPAWN")?;
+    if wrapper.is_empty() {
+        return None;
+    }
+    let path = std::path::Path::new(program);
+    if path.starts_with("/app") || path == std::path::Path::new(&wrapper) {
+        return None;
+    }
+    if std::env::current_exe().is_ok_and(|exe| path == exe) {
+        return None;
+    }
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the Flatpak bridge is the command factory's own process, not a caller spawn"
+    )]
+    let mut command = std::process::Command::new(wrapper);
+    command.arg(program);
+    Some(command)
+}
+
 pub fn command<S: AsRef<std::ffi::OsStr>>(program: S) -> std::process::Command {
     keep_own_stdio_from_children();
     let program = program.as_ref();
+    #[cfg(target_os = "linux")]
+    if let Some(command) = flatpak_host_command(program) {
+        return command;
+    }
     let shim = if cfg!(windows) {
         crate::cmd_shim::launch(std::path::Path::new(program))
     } else {

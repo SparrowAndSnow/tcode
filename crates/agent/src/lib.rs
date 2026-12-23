@@ -1500,12 +1500,16 @@ pub fn find_on_path_with(
     path_var: &std::ffi::OsStr,
     pathext_var: Option<&std::ffi::OsStr>,
 ) -> Option<PathBuf> {
-    find_in_dirs(
-        std::env::split_paths(path_var),
-        name,
-        &path_extensions(pathext_var),
-        is_executable,
-    )
+    let flatpak = cfg!(target_os = "linux") && std::env::var_os("TCODE_HOST_SPAWN").is_some();
+    let dirs = std::env::split_paths(path_var).flat_map(|dir| {
+        let host = (flatpak && dir.is_absolute()).then(|| {
+            let mut host = PathBuf::from("/run/host");
+            host.push(dir.strip_prefix("/").unwrap_or(dir.as_path()));
+            host
+        });
+        std::iter::once(dir).chain(host)
+    });
+    find_in_dirs(dirs, name, &path_extensions(pathext_var), is_executable)
 }
 
 pub fn strip_ansi(text: &str) -> String {
